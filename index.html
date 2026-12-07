@@ -1,0 +1,1247 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QAR · Qwen4 / RTX 5090</title><style>
+*{box-sizing:border-box}html{scroll-padding-top:20px}body{margin:auto;max-width:1240px;background:#f7f8fa;color:#152536;font:17px/1.62 system-ui}header{display:flex;align-items:center;gap:12px;padding:20px 4%;border-bottom:1px solid #cbd5df}strong{color:#103b56}header b{margin-left:auto;color:#bc222c}button{background:white;border:1px solid #9daebe;border-radius:6px;padding:9px 13px;cursor:pointer}button[aria-pressed=true]{background:#16344b;color:white}article{padding:0 4% 6%;display:grid;grid-template-columns:245px minmax(0,1fr);gap:3vw}article[hidden]{display:none}nav{position:sticky;top:12px;align-self:start;max-height:95vh;overflow:auto}nav li{padding:5px 0;font-size:15px}a{color:#076477;text-underline-offset:3px}nav a{text-decoration:none}a:hover{text-decoration:underline}h1{font-size:clamp(29px,4vw,49px);line-height:1.1;letter-spacing:-.04em}h2{border-top:1px solid #c5d1db;padding-top:18px;line-height:1.3}main{min-width:0;counter-reset:num}main h2:before{counter-increment:num;content:'0' counter(num) '  /  ';color:#087978;font-size:.7em}table{border-collapse:collapse;width:100%;background:white;font-size:15px;font-variant-numeric:tabular-nums}th,td{padding:9px;border-bottom:1px solid #dce3eb}th{background:#17384d;color:white}tr:hover td{background:#dff5ef}pre{background:#122c40;color:white;padding:16px;font-size:14px}.scroll,pre{overflow:auto}code,a{overflow-wrap:anywhere}aside{display:flex;flex-wrap:wrap;gap:14px;margin:24px 0}aside div{flex:1;min-width:170px;background:#123347;color:white;padding:16px;border-radius:8px;font-size:14px}aside b{display:block;font-size:27px;color:#80e6cb}@media(max-width:820px){article{display:flex;flex-direction:column}nav{position:static;max-height:none;order:1}main{display:contents}main>*{order:2}main h1,main aside,main p:first-of-type{order:0}header{font-size:13px}}@media print{header,nav,main a[href^="#"]{display:none}article{display:block}pre{white-space:pre-wrap;color:black;background:white}table{font-size:10px}th,td{padding:3px}h2{break-after:avoid}}
+</style><header>QWEN4 / RTX 5090 <b>by Qar</b><button onclick="show('es',true)">ES</button><button onclick="show('en',true)">EN</button></header><article lang="es" ><nav><h2 id="es-índice">Índice</h2>
+<ol type="1">
+<li><a href="#es-resultados">Resultados</a></li>
+<li><a href="#es-presupuesto-de-vram">Presupuesto de VRAM</a></li>
+<li><a href="#es-el-salto-en-c18">El salto en C18</a></li>
+<li><a href="#es-admisión-al-límite">Admisión al límite</a></li>
+<li><a href="#es-mtp-y-concurrencia">MTP y concurrencia</a></li>
+<li><a href="#es-un-millón-de-tokens">Un millón de tokens</a></li>
+<li><a href="#es-calidad-de-las-respuestas">Calidad de las
+respuestas</a></li>
+<li><a href="#es-medición-del-rendimiento">Medición del
+rendimiento</a></li>
+<li><a href="#es-equipo-y-reproducción">Equipo y reproducción</a></li>
+</ol></nav><main><h1
+id="es-qwen4-35b-a3b-en-una-rtx-5090-con-vllm--3189-tokens-de-salida-por-segundo-con-40-peticiones">Qwen4-35B-A3B
+en una RTX 5090 con vLLM — 3.189 tokens de salida por segundo con 40
+peticiones</h1>
+<p><strong>QAR · Ensayo independiente · 7 de diciembre de
+2026</strong></p>
+<aside><div><b>3.188,6</b>tok/s · 40 peticiones</div><div><b>609.280</b>límite individual · C22 con MTP</div><div><b>1.019.392</b>entrada probada · sin MTP</div></aside>
+<h2 id="es-resultados">Resultados</h2>
+<p>En una única RTX 5090 de 32 GB he medido <strong>3.188,6 tokens/s
+durante la generación</strong> y <strong>3.175,6 tokens/s incluyendo
+espera y procesamiento de las entradas</strong>. Las 40 peticiones
+convivieron durante la mayor parte del lote. Cada una recibió unos 83
+tokens/s durante la generación. El servidor completó el ensayo sin
+interrupciones ni reutilización de prefijos.</p>
+<p>El hallazgo más útil fue el efecto de la predicción de múltiples
+tokens (MTP). Con 22 peticiones simultáneas, MTP mejoró la velocidad. Al
+desactivarla, quedó memoria suficiente para atender más peticiones
+simultáneas y aumentó el contexto máximo individual. Utilicé la imagen
+oficial de desarrollo de vLLM para Qwen4 sin recompilar ni aplicar
+parches locales. La visión permaneció activada durante estas pruebas de
+texto.</p>
+<p><strong>Elección práctica.</strong> Usaría C22 con MTP=1 para
+conversación rápida, C22 sin MTP para documentos de un millón de tokens
+y C40 sin MTP para muchos usuarios con entradas cortas. C indica la
+concurrencia máxima configurada.</p>
+<p><a href="#es-índice">↑ Índice</a></p>
+<h2 id="es-presupuesto-de-vram">Presupuesto de VRAM</h2>
+<p>La <strong>VRAM libre</strong> es la que todavía puede asignar el
+controlador. La <strong>memoria KV</strong> contiene bloques que las
+peticiones se reparten. El <strong>contexto máximo</strong> limita la
+suma de entrada y salida de una petición. Los estados recurrentes GDN,
+el índice QSA y el redondeo a páginas influyen en cuántas secuencias
+caben. Dividir la capacidad anunciada entre usuarios puede sobreestimar
+mucho el contexto simultáneo.</p>
+<h3 id="es-por-qué-549-gib-acabaron-en-216-gib">Por qué 5,49 GiB acabaron
+en 2,16 GiB</h3>
+<p>Con fracción 1,00 vLLM podía presupuestar los 31,4 GiB visibles para
+el motor. La caché extensible volvió a calcular el espacio después del
+calentamiento y de capturar los grafos CUDA. Los 5,49 GiB eran
+preliminares.</p>
+<ol type="1">
+<li>Quedaban 5,32 GiB libres y 0,03 GiB comprometidos para KV. El
+cálculo parte de 5,35 GiB.</li>
+<li>El código de esta versión deja un margen de 1,36 GiB, el mayor entre
+1 GiB y el 75 % del pico transitorio de 1,81 GiB.</li>
+<li>Aparta además 1,81 GiB para activaciones temporales, el mayor entre
+ese pico y los 1,17 GiB de crecimiento de la reserva de PyTorch.</li>
+<li>Quedan unos 2,18 GiB antes de ajustes y redondeo. El registro
+confirma 164 bloques y 2,16 GiB físicos. El margen absorbe fluctuaciones
+y las activaciones necesitan espacio durante el cálculo. El contexto
+puede llenar los bloques asignados. Crecer por sí solo no libera esos
+márgenes.</li>
+</ol>
+<h3 id="es-cómo-llegamos-a-097">Cómo llegamos a 0,97</h3>
+<p>Desactivamos la KV extensible y seleccionamos BF16 para el estado
+GDN. El bloque pasó de 2.112 a 1.088 tokens. Cambiaron tanto el
+presupuesto como el aprovechamiento de las páginas. Después ajustamos la
+fracción de VRAM disponible para vLLM. Cada fila representa un
+arranque.</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>KV</th>
+<th style="text-align: right;">Fracción</th>
+<th style="text-align: right;">C máx.</th>
+<th style="text-align: right;">MTP</th>
+<th style="text-align: right;">GiB KV finales</th>
+<th style="text-align: right;">Máx. por petición</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Ext</td>
+<td style="text-align: right;">1,00</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">2,16</td>
+<td style="text-align: right;">291.456</td>
+</tr>
+<tr class="even">
+<td>Fija</td>
+<td style="text-align: right;">0,950</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3,11</td>
+<td style="text-align: right;">470.016</td>
+</tr>
+<tr class="odd">
+<td>Fija</td>
+<td style="text-align: right;">0,965</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3,58</td>
+<td style="text-align: right;">546.176</td>
+</tr>
+<tr class="even">
+<td>Fija</td>
+<td style="text-align: right;">0,965</td>
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3,49</td>
+<td style="text-align: right;">530.944</td>
+</tr>
+<tr class="odd">
+<td>Fija</td>
+<td style="text-align: right;">0,965</td>
+<td style="text-align: right;">18</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3,87</td>
+<td style="text-align: right;">592.960</td>
+</tr>
+<tr class="even">
+<td>Fija</td>
+<td style="text-align: right;">0,965</td>
+<td style="text-align: right;">20</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3,86</td>
+<td style="text-align: right;">590.784</td>
+</tr>
+<tr class="odd">
+<td>Fija</td>
+<td style="text-align: right;">0,970</td>
+<td style="text-align: right;">21</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3,99</td>
+<td style="text-align: right;">612.544</td>
+</tr>
+<tr class="even">
+<td>Fija</td>
+<td style="text-align: right;">0,970</td>
+<td style="text-align: right;">22</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3,97</td>
+<td style="text-align: right;">609.280</td>
+</tr>
+<tr class="odd">
+<td>Fija</td>
+<td style="text-align: right;">0,970</td>
+<td style="text-align: right;">24</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3,96</td>
+<td style="text-align: right;">607.104</td>
+</tr>
+<tr class="even">
+<td>Fija</td>
+<td style="text-align: right;">0,970</td>
+<td style="text-align: right;">22</td>
+<td style="text-align: right;">OFF</td>
+<td style="text-align: right;">5,95</td>
+<td style="text-align: right;">1.024.896</td>
+</tr>
+<tr class="odd">
+<td>Fija</td>
+<td style="text-align: right;">0,970</td>
+<td style="text-align: right;">40</td>
+<td style="text-align: right;">OFF</td>
+<td style="text-align: right;">5,84</td>
+<td style="text-align: right;">1.006.400</td>
+</tr>
+</tbody>
+</table></div>
+<p>La comparación más limpia es C8 con KV fija. Al subir de 0,950 a
+0,965 ganamos 0,015 × 31,4 ≈ 0,47 GiB, justo el aumento observado. A
+0,97 el presupuesto ronda 30,46 GiB. El 3 % restante queda fuera del
+objetivo y la VRAM libre real puede ser menor. <strong>Bajar de 1 a 0,97
+por sí solo no genera memoria.</strong> Cambió la política de
+cálculo.</p>
+<p>Reducir el batch de 4.096 a 2.048 con C8 y 0,95 añadió solo 11.968
+tokens de contexto. En ocho peticiones de 50K el tiempo medio hasta el
+primer token (TTFT) pasó de 10,08 a 12,69 s, con distinta planificación.
+Conservamos 4.096. La visión siguió activa y el índice QSA en FP8.</p>
+<p><a href="#es-índice">↑ Índice</a></p>
+<h2 id="es-el-salto-en-c18">El salto en C18</h2>
+<p><strong>De C12 a C18 ganamos 62.016 tokens de contexto con MTP=1 y la
+misma fracción de VRAM.</strong> La concurrencia máxima limita las
+secuencias activas. También influye en los tamaños de lote que vLLM
+prepara para CUDA Graphs.</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>Arranque a 0,965</th>
+<th style="text-align: right;">C8</th>
+<th style="text-align: right;">C12</th>
+<th style="text-align: right;">C18</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Tamaños de captura / máximo</td>
+<td style="text-align: right;">7 · 32</td>
+<td style="text-align: right;">9 · 48</td>
+<td style="text-align: right;">13 · 72</td>
+</tr>
+<tr class="even">
+<td>Estimación de grafos (GiB)</td>
+<td style="text-align: right;">0,81</td>
+<td style="text-align: right;">0,90</td>
+<td style="text-align: right;">0,52</td>
+</tr>
+<tr class="odd">
+<td>Pico informado, incluye estimación (GiB)</td>
+<td style="text-align: right;">2,62</td>
+<td style="text-align: right;">2,72</td>
+<td style="text-align: right;">2,33</td>
+</tr>
+<tr class="even">
+<td>Captura final medida (GiB)</td>
+<td style="text-align: right;">0,75</td>
+<td style="text-align: right;">0,79</td>
+<td style="text-align: right;">0,40</td>
+</tr>
+<tr class="odd">
+<td>Memoria KV (GiB)</td>
+<td style="text-align: right;">3,58</td>
+<td style="text-align: right;">3,49</td>
+<td style="text-align: right;">3,87</td>
+</tr>
+</tbody>
+</table></div>
+<p>La estimación se obtiene de la equivalencia que imprime vLLM. En C18,
+(0,9650 − 0,9484) × 31,4 ≈ 0,52 GiB. El código de gpu_worker.py incluye
+esa estimación en peak_activation_memory. Al descontarla queda un pico
+transitorio casi constante de 1,81–1,82 GiB. Sumar otra vez los grafos
+duplicaría el gasto.</p>
+<p>La reducción estimada de 0,38 GiB entre C12 y C18 coincide con lo
+ganado por la KV. La captura final también bajó 0,39 GiB. Ambos
+arranques capturaron FULL y PIECEWISE. Una posible explicación es que
+cambie la reutilización de buffers entre tamaños de captura. Para
+identificar el mecanismo habría que fijar los tamaños y comparar las
+asignaciones. El registro demuestra el ahorro, pero no identifica su
+causa interna.</p>
+<p>Con C18 y 0,965 completamos una petición de 568.832 tokens de entrada
+y 4.096 de salida. Con 0,97 y C21–C24 el límite anunciado superó los
+600.000. El máximo observado al arrancar con MTP=1 fue C21. El umbral
+exacto del salto entre C12 y C18 sigue sin determinar.</p>
+<p><a href="#es-índice">↑ Índice</a></p>
+<h2 id="es-admisión-al-límite">Admisión al límite</h2>
+<p><strong>Watermark 0,05</strong> pide al planificador que deje margen
+equivalente al 5 % de los bloques KV al admitir otra petición. Las
+peticiones activas pueden crecer por encima del 95 %. La memoria física
+asignada y el límite individual permanecen iguales. Una preempción
+interrumpe una petición y puede obligar a repetir trabajo. Comparamos el
+ajuste automático con el margen explícito, sin presuponer el valor
+interno de auto.</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>C máx.</th>
+<th style="text-align: right;">Carga</th>
+<th style="text-align: right;">Margen</th>
+<th style="text-align: right;">RUN máx.</th>
+<th style="text-align: right;">Interrupciones</th>
+<th style="text-align: right;">TTFT (s)</th>
+<th style="text-align: right;">Servicio (tok/s)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>8</td>
+<td style="text-align: right;">2 × 250K</td>
+<td style="text-align: right;">auto</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">13,62</td>
+<td style="text-align: right;">243,2</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td style="text-align: right;">2 × 250K</td>
+<td style="text-align: right;">0,05</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">13,57</td>
+<td style="text-align: right;">240,6</td>
+</tr>
+<tr class="odd">
+<td>8</td>
+<td style="text-align: right;">2 × 264K</td>
+<td style="text-align: right;">auto</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">26,65</td>
+<td style="text-align: right;">139,0</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td style="text-align: right;">2 × 264K</td>
+<td style="text-align: right;">0,05</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">21,27</td>
+<td style="text-align: right;">170,2</td>
+</tr>
+<tr class="odd">
+<td>18</td>
+<td style="text-align: right;">2 × 264K</td>
+<td style="text-align: right;">0,05</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">14,41</td>
+<td style="text-align: right;">226,5</td>
+</tr>
+<tr class="even">
+<td>18</td>
+<td style="text-align: right;">2 × 270K</td>
+<td style="text-align: right;">0,05</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">14,76</td>
+<td style="text-align: right;">228,7</td>
+</tr>
+<tr class="odd">
+<td>18</td>
+<td style="text-align: right;">2 × 280K</td>
+<td style="text-align: right;">0,05</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">22,84</td>
+<td style="text-align: right;">165,3</td>
+</tr>
+</tbody>
+</table></div>
+<p>Con MTP=1, fracción 0,965 y salida solicitada de 4.096, C8 conservó
+el paralelismo a 250K. A 264K, esperar turno mejoró el servicio un 22 %
+frente a sufrir dos interrupciones. Con C18 esas mismas dos peticiones
+ya convivieron. Mantendría 0,05 como compromiso. En C8 × 50K aún se
+produjo una interrupción. El margen reduce el riesgo sin garantizar cero
+interrupciones.</p>
+<p><a href="#es-índice">↑ Índice</a></p>
+<h2 id="es-mtp-y-concurrencia">MTP y concurrencia</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>Concurrencia máxima / peticiones enviadas</th>
+<th style="text-align: right;">MTP</th>
+<th style="text-align: right;">Memoria KV</th>
+<th style="text-align: right;">Contexto máximo al arrancar</th>
+<th style="text-align: right;">Generación agregada en tok/s</th>
+<th style="text-align: right;">tok/s por petición</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>22 / 22</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3,97 GiB</td>
+<td style="text-align: right;">609.280</td>
+<td style="text-align: right;">≈2.622</td>
+<td style="text-align: right;">130</td>
+</tr>
+<tr class="even">
+<td>22 / 22</td>
+<td style="text-align: right;">Desactivado</td>
+<td style="text-align: right;">5,95 GiB</td>
+<td style="text-align: right;">1.024.896</td>
+<td style="text-align: right;">2.198,4</td>
+<td style="text-align: right;">103</td>
+</tr>
+<tr class="odd">
+<td>40 / 40</td>
+<td style="text-align: right;">Desactivado</td>
+<td style="text-align: right;">5,84 GiB</td>
+<td style="text-align: right;">1.006.400</td>
+<td style="text-align: right;">3.188,6</td>
+<td style="text-align: right;">83</td>
+</tr>
+</tbody>
+</table></div>
+<p>Cada fila corresponde a un lote con 3.584 tokens de entrada y 4.096
+de salida solicitados por petición. A igual concurrencia, desactivar MTP
+amplió un 68 % el contexto y redujo un 16 % la generación agregada. Al
+subir de 22 a 40 peticiones sin MTP, la generación agregada aumentó un
+45 %. Para uso interactivo conservaría la opción de activar MTP cuando
+sea prioritaria la velocidad individual.</p>
+<p>En un modelo denso cada token atraviesa las mismas matrices de las
+capas densas. MTP puede amortizar su lectura al verificar varios tokens
+juntos. En este MoE cada token activa una selección de expertos y las
+peticiones pueden elegir expertos distintos. El beneficio depende
+también de la aceptación y del tamaño de lote. Aquí MTP sigue siendo
+útil para acelerar cada respuesta. Al apagarlo recuperamos <strong>1,98
+GiB</strong> para KV y aumentó también la capacidad anunciada por GiB.
+El ahorro total incluye efectos de planificación y estructuras
+auxiliares. Estos ensayos no permiten atribuirlo íntegramente a los
+pesos MTP ni generalizar a todos los MoE.</p>
+<p><a href="#es-índice">↑ Índice</a></p>
+<h2 id="es-un-millón-de-tokens">Un millón de tokens</h2>
+<p>Con MTP desactivado y la concurrencia máxima configurada en
+<strong>22</strong>, envié <strong>una petición con 1.019.392 tokens de
+entrada</strong>. El cliente registró 4.095 tokens de salida. El primer
+token llegó a los 43,07 segundos. La generación alcanzó 185,7 tok/s y la
+petición terminó en 65,13 segundos. La ocupación KV llegó al 99 %, sin
+interrupciones ni reutilización de prefijos.</p>
+<p>Este ensayo acredita la capacidad de procesar esa longitud. Quedan
+pendientes las pruebas de recuperación de información a esa escala y las
+de calidad visual. En el ensayo de 40 peticiones se utilizaron entradas
+cortas y todas compartieron la memoria KV.</p>
+<p>También procesamos cuatro entradas simultáneas de 200.192 tokens con
+C22 sin MTP. El lote alcanzó 359,9 tok/s de generación, con un pico KV
+del 84 % y cero preempciones.</p>
+<p><a href="#es-índice">↑ Índice</a></p>
+<h2 id="es-calidad-de-las-respuestas">Calidad de las respuestas</h2>
+<p><strong>Cinco evaluaciones independientes de calidad.</strong> Una
+respuesta por pregunta, sin ejemplos, semilla 42. Temperatura 1,0, top_p
+0,95, top_k 20, min_p 0, penalización de presencia 0 y de repetición 1.
+Los perfiles y límites de salida varían. Cada nota corresponde a su
+propia prueba.</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>Prueba</th>
+<th style="text-align: right;">Resultado</th>
+<th style="text-align: right;">Recuento</th>
+<th style="text-align: right;">Cortes</th>
+<th style="text-align: right;">Perfil</th>
+<th style="text-align: right;">Límite de salida</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>AIME 2026 · exact match</td>
+<td style="text-align: right;"><strong>96,67%</strong></td>
+<td style="text-align: right;">29/30</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">Servidor</td>
+<td style="text-align: right;">124.928</td>
+</tr>
+<tr class="even">
+<td>MMLU-Redux 2,0 · exact match</td>
+<td style="text-align: right;"><strong>93,26%</strong></td>
+<td style="text-align: right;">4.971/5.330</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">high</td>
+<td style="text-align: right;">126.976</td>
+</tr>
+<tr class="odd">
+<td>LiveCodeBench v6 · pass@1</td>
+<td style="text-align: right;"><strong>72,00%</strong></td>
+<td style="text-align: right;">126/175</td>
+<td style="text-align: right;">22</td>
+<td style="text-align: right;">Servidor</td>
+<td style="text-align: right;">129.024</td>
+</tr>
+<tr class="even">
+<td>RULER MultiValue · 32K</td>
+<td style="text-align: right;"><strong>99,85%</strong></td>
+<td style="text-align: right;">499/500*</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">high</td>
+<td style="text-align: right;">126.976</td>
+</tr>
+<tr class="odd">
+<td>SuperGPQA · accuracy</td>
+<td style="text-align: right;"><strong>70,27%</strong></td>
+<td style="text-align: right;">†</td>
+<td style="text-align: right;">42†</td>
+<td style="text-align: right;">Servidor</td>
+<td style="text-align: right;">129.024</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>AIME 2026.</strong> El motor nativo evaluó los 30 problemas
+sin respuestas vacías. El único error consumió 120.194 tokens. La
+corrección del método de evaluación permitió superar los cortes
+prematuros de la tarea anterior.</li>
+<li><strong>MMLU-Redux y RULER.</strong> Usamos lm-eval 0.4.13. En RULER
+(*) la métrica de la tarea es 99,85 %. El panel registra por separado
+499/500 en su recuento binario (99,8 %). La prueba cubre 32K.</li>
+<li><strong>LiveCodeBench.</strong> El motor nativo obtuvo 100 % en
+fáciles, 82,69 % en intermedios y 50 % en difíciles. Conservamos en el
+denominador las 22 respuestas vacías. El informe registra también 22
+cortes por longitud.</li>
+<li><strong>SuperGPQA (†).</strong> El resumen muestra 18.642/26.529 y
+el detalle 7.907/11.252. Ambos redondean a 70,27 %. Los 42 cortes
+corresponden al segundo denominador. Hasta conciliar ambos recuentos, la
+nota es provisional y la cobertura completa queda pendiente de
+confirmar.</li>
+</ul>
+<p>Las pruebas abarcan distintas configuraciones. El panel registró
+actividad MTP en cuatro de ellas y N/D en AIME. Una sola pasada no mide
+estabilidad. Para cuantificar una pérdida de precisión por NVFP4 haría
+falta una referencia emparejada. Tampoco extrapolamos la recuperación de
+RULER a un millón de tokens.</p>
+<p><a href="#es-índice">↑ Índice</a></p>
+<h2 id="es-medición-del-rendimiento">Medición del rendimiento</h2>
+<p>El cliente contabilizó 143.360 tokens de entrada y <strong>163.779
+tokens de salida</strong>. De las 40 respuestas, 15 alcanzaron
+exactamente 4.096 tokens. La mayor desviación fue de 18 tokens. Para
+calcular las velocidades utilicé el recuento del cliente. El contador
+del servidor aumentó en 163.845 tokens durante un intervalo más amplio
+que incluía sondas.</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>Indicador del lote de 40 peticiones</th>
+<th style="text-align: right;">Resultado</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Desde el primer token recibido hasta el final de la última
+petición</td>
+<td style="text-align: right;">51,36 s</td>
+</tr>
+<tr class="even">
+<td>Desde el inicio de la primera petición hasta el final de la
+última</td>
+<td style="text-align: right;">51,57 s</td>
+</tr>
+<tr class="odd">
+<td>Tiempo medio y máximo hasta el primer token</td>
+<td style="text-align: right;">2,27 y 4,30 s</td>
+</tr>
+<tr class="even">
+<td>Tiempo medio por petición</td>
+<td style="text-align: right;">51,41 s</td>
+</tr>
+<tr class="odd">
+<td>Velocidad individual y dispersión entre peticiones</td>
+<td style="text-align: right;">83 ± 2 tok/s</td>
+</tr>
+<tr class="even">
+<td>Concurrencia media durante la generación</td>
+<td style="text-align: right;">38,27</td>
+</tr>
+<tr class="odd">
+<td>Ocupación máxima observada de la KV Cache</td>
+<td style="text-align: right;">94 %</td>
+</tr>
+<tr class="even">
+<td>Potencia media y máxima de la GPU durante unos 50 s</td>
+<td style="text-align: right;">411 y 568 W</td>
+</tr>
+</tbody>
+</table></div>
+<p>Dividí la salida total por cada intervalo global utilizando las
+marcas temporales sin redondear del JSONL. El recuento incluye los
+tokens de razonamiento que contabiliza el cliente. Las cifras
+corresponden a un lote cerrado. La variabilidad entre repeticiones queda
+pendiente de medir.</p>
+<p><a href="#es-índice">↑ Índice</a></p>
+<h2 id="es-equipo-y-reproducción">Equipo y reproducción</h2>
+<ul>
+<li>Una GeForce RTX 5090 de 32 GB, SM120. Intel Core Ultra 7, 64 GB
+DDR5, Ubuntu 24.04 y controlador NVIDIA 610.57.04.</li>
+<li><a
+href="https://huggingface.co/local-inference-lab/Qwen4-35B-A3B-NVFP4">Qwen4-35B-A3B-NVFP4
+de Local Inference Lab</a>. Precisión mixta ModelOpt, expertos en NVFP4
+y proyecciones de atención en MXFP8. Engram en RAM, con descarga a CPU
+activada y descarga a disco desactivada según el registro.</li>
+<li>Imagen oficial de Docker identificada por su digest. vLLM
+<code>0.1.dev26393+gf247de72b</code>, PyTorch <code>2.14.0+cu132</code>,
+CUDA 13.2, Transformers 5.24.1 y Python 3.14.10. CUDA Graphs y ajuste
+automático de FlashInfer activados.</li>
+<li>Cliente local llama-benchy con medición de eventos del selector QAR
+V91. Los comandos reconstruyen la carga. Queda por confirmar la revisión
+exacta de los pesos, la huella del corpus y la revisión del cliente de
+este ensayo.</li>
+</ul>
+<p>Define la ruta local del modelo en ambas terminales. Revisa su código
+antes de autorizar su ejecución. El servidor utiliza los archivos
+locales. Reduce la fracción de VRAM si otros procesos comparten la
+tarjeta y comprueba el contexto efectivo al arrancar.</p>
+<pre class="bash"><code>export MODEL=&quot;$HOME/Modelos/Qwen4-35B-A3B-NVFP4-LIL&quot;
+mkdir -p &quot;$HOME/.cache/vllm-qwen4&quot;
+docker run --rm --name qwen4-qar --gpus device=0 --ipc=host \
+  --ulimit memlock=-1:-1 -p 127.0.0.1:8000:8000 \
+  -v &quot;$MODEL:/model:ro&quot; -v &quot;$HOME/.cache/vllm-qwen4:/root/.cache/vllm&quot; \
+  -e HF_HUB_OFFLINE=1 -e HF_HUB_DISABLE_TELEMETRY=1 \
+  -e VLLM_NO_USAGE_STATS=1 -e DO_NOT_TRACK=1 -e VLLM_USE_RUST_FRONTEND=1 \
+  vllm/vllm-openai@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286 \
+  /model --served-model-name Qwen4-35B-A3B-NVFP4 \
+  --host 0.0.0.0 --port 8000 --trust-remote-code \
+  --quantization modelopt_mixed --tensor-parallel-size 1 \
+  --gpu-memory-utilization 0.97 --max-model-len auto \
+  --max-num-seqs 40 --max-num-batched-tokens 4096 \
+  --enable-prefix-caching --watermark 0.05 \
+  --disable-extensible-kv-cache --mamba-ssm-cache-dtype bfloat16 \
+  --kv-cache-dtype nvfp4 --attention-config.indexer_kv_dtype fp8 \
+  --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4</code></pre>
+<p>En la segunda terminal, utiliza una versión de llama-benchy
+compatible con las opciones indicadas y el tokenizador auxiliar del
+modelo. El servidor emplea su tokenizador nativo. Comprueba la entrada
+real de la API y la reutilización de prefijos antes de comparar
+velocidades.</p>
+<pre class="bash"><code>export MODEL=&quot;$HOME/Modelos/Qwen4-35B-A3B-NVFP4-LIL&quot;
+python3 -m llama_benchy \
+  --base-url http://127.0.0.1:8000/v1 \
+  --model Qwen4-35B-A3B-NVFP4 --tokenizer &quot;$MODEL/tokenizer-compat&quot; \
+  --pp 2048 --depth 1536 --tg 4096 --exact-tg --concurrency 40 \
+  --no-warmup --skip-coherence --latency-mode generation --runs 1 \
+  --exit-on-first-fail --no-results-on-fail \
+  --emit-progress qar-c40.progress.jsonl --save-result qar-c40.md</code></pre>
+<p>Para reproducir el contexto largo, reinicia con
+<code>--max-num-seqs 22</code> y comprueba que el límite efectivo supera
+1.023.488 tokens. Utiliza una petición, un corpus suficientemente largo
+y una profundidad de 1.017.344, manteniendo el componente de entrada de
+2.048 tokens. Verifica la longitud real en la API.</p>
+<p>Para el millón de tokens sustituye los valores del cliente por
+<code>--depth 1017344 --concurrency 1</code> y cambia los nombres de
+salida. Para el perfil interactivo de unos 600.000 tokens usa C22 y
+añade al servidor</p>
+<pre class="bash"><code>--speculative-config &#39;{&quot;method&quot;:&quot;mtp&quot;,&quot;num_speculative_tokens&quot;:1,&quot;index_share_for_mtp_iteration&quot;:true}&#39;</code></pre>
+<p>Fuentes primarias del análisis de memoria · QAR V91, JSONL, Docker
+EngineCore, <code>gpu_worker.py</code>,
+<code>extensible_kv_cache.py</code> · <a
+href="https://docs.vllm.ai/en/v0.33.0/api/vllm/v1/core/kv_cache_manager/">vLLM
+KV manager</a>.</p>
+<p>¿Habéis observado un comportamiento parecido de MTP en SM120? Me
+interesan especialmente las mediciones con las mismas longitudes, la
+revisión del modelo, la asignación KV final y los dos intervalos de
+tiempo. También sería valioso conocer resultados de recuperación de
+información cerca del millón de tokens con KV NVFP4 y estado recurrente
+BF16.</p>
+<p><a href="https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B">Guía oficial de
+ejecución</a> · <a
+href="https://vllm.ai/blog/2026-12-04-qwen4-35b-a3b">Arquitectura y
+memoria KV</a></p>
+<p><a href="#es-índice">↑ Índice</a></p>
+</main></article><article lang="en" hidden><nav><h2 id="en-contents">Contents</h2>
+<ol type="1">
+<li><a href="#en-results">Results</a></li>
+<li><a href="#en-vram-budget">VRAM budget</a></li>
+<li><a href="#en-the-jump-at-c18">The jump at C18</a></li>
+<li><a href="#en-admission-near-capacity">Admission near capacity</a></li>
+<li><a href="#en-mtp-and-concurrency">MTP and concurrency</a></li>
+<li><a href="#en-one-million-tokens">One million tokens</a></li>
+<li><a href="#en-answer-quality">Answer quality</a></li>
+<li><a href="#en-throughput-measurement">Throughput measurement</a></li>
+<li><a href="#en-hardware-and-replication">Hardware and
+replication</a></li>
+</ol></nav><main><h1
+id="en-qwen4-35b-a3b-on-one-rtx-5090-with-vllm--3189-output-tokenss-across-40-requests">Qwen4-35B-A3B
+on one RTX 5090 with vLLM — 3,189 output tokens/s across 40
+requests</h1>
+<p><strong>QAR · Independent benchmark · 7 December 2026</strong></p>
+<aside><div><b>3,188.6</b>tokens/s · 40 requests</div><div><b>609,280</b>request limit · C22 with MTP</div><div><b>1,019,392</b>tested input · MTP off</div></aside>
+<h2 id="en-results">Results</h2>
+<p>I measured <strong>3,188.6 output tokens/s during decoding</strong>
+and <strong>3,175.6 output tokens/s end to end</strong> on a single 32
+GB RTX 5090. All 40 requests ran concurrently for most of the batch.
+Each received about 83 tokens/s during generation. The server reported
+zero preemptions and zero prefix-cache hits.</p>
+<p>The most useful finding was the trade-off with multi-token prediction
+(MTP). At 22 concurrent requests, MTP improved throughput. Disabling it
+freed enough memory to serve a larger batch and increased the maximum
+context per request. I used the official Qwen4 vLLM development image
+without local kernel patches or recompilation. Vision remained enabled
+throughout these text tests.</p>
+<p><strong>Practical choice.</strong> I would use C22 with MTP=1 for
+interactive speed, C22 without MTP for million-token documents and C40
+without MTP for many short requests. C denotes the configured
+concurrency limit.</p>
+<p><a href="#en-contents">↑ Contents</a></p>
+<h2 id="en-vram-budget">VRAM budget</h2>
+<p><strong>Free VRAM</strong> is what the driver can still allocate.
+<strong>KV memory</strong> is the block pool shared by requests.
+<strong>Maximum context</strong> limits input plus output for one
+request. Recurrent GDN state, the QSA index and page alignment affect
+how many sequences fit. Dividing advertised capacity by user count can
+substantially overestimate concurrent context.</p>
+<h3 id="en-why-549-gib-became-216-gib">Why 5.49 GiB became 2.16 GiB</h3>
+<p>A fraction of 1.00 let vLLM budget the full 31.4 GiB visible to the
+engine. Extensible caching measured again after warmup and CUDA graph
+capture. The initial 5.49 GiB was provisional.</p>
+<ol type="1">
+<li>With 5.32 GiB free and 0.03 GiB already committed to KV, sizing
+starts at 5.35 GiB.</li>
+<li>This build keeps a 1.36 GiB margin, the larger of 1 GiB and 75% of
+the 1.81 GiB transient peak.</li>
+<li>It also allows 1.81 GiB for temporary activations, the larger of
+that peak and the 1.17 GiB growth in PyTorch reservations.</li>
+<li>About 2.18 GiB remain before adjustments and rounding. The log
+confirms 164 blocks and 2.16 GiB physically allocated. The margin
+absorbs fluctuations and activations need room during computation.
+Growing context can fill the allocated blocks but cannot automatically
+reclaim these allowances.</li>
+</ol>
+<h3 id="en-how-we-arrived-at-097">How we arrived at 0.97</h3>
+<p>We disabled extensible KV and selected BF16 for GDN state. Block size
+changed from 2,112 to 1,088 tokens. Both budgeting and page use changed.
+We then adjusted the VRAM fraction available to vLLM. Each row
+represents a server start.</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>KV</th>
+<th style="text-align: right;">Fraction</th>
+<th style="text-align: right;">Max C</th>
+<th style="text-align: right;">MTP</th>
+<th style="text-align: right;">Final KV GiB</th>
+<th style="text-align: right;">Max per request</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Ext</td>
+<td style="text-align: right;">1.00</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">2.16</td>
+<td style="text-align: right;">291,456</td>
+</tr>
+<tr class="even">
+<td>Fixed</td>
+<td style="text-align: right;">0.950</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3.11</td>
+<td style="text-align: right;">470,016</td>
+</tr>
+<tr class="odd">
+<td>Fixed</td>
+<td style="text-align: right;">0.965</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3.58</td>
+<td style="text-align: right;">546,176</td>
+</tr>
+<tr class="even">
+<td>Fixed</td>
+<td style="text-align: right;">0.965</td>
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3.49</td>
+<td style="text-align: right;">530,944</td>
+</tr>
+<tr class="odd">
+<td>Fixed</td>
+<td style="text-align: right;">0.965</td>
+<td style="text-align: right;">18</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3.87</td>
+<td style="text-align: right;">592,960</td>
+</tr>
+<tr class="even">
+<td>Fixed</td>
+<td style="text-align: right;">0.965</td>
+<td style="text-align: right;">20</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3.86</td>
+<td style="text-align: right;">590,784</td>
+</tr>
+<tr class="odd">
+<td>Fixed</td>
+<td style="text-align: right;">0.970</td>
+<td style="text-align: right;">21</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3.99</td>
+<td style="text-align: right;">612,544</td>
+</tr>
+<tr class="even">
+<td>Fixed</td>
+<td style="text-align: right;">0.970</td>
+<td style="text-align: right;">22</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3.97</td>
+<td style="text-align: right;">609,280</td>
+</tr>
+<tr class="odd">
+<td>Fixed</td>
+<td style="text-align: right;">0.970</td>
+<td style="text-align: right;">24</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3.96</td>
+<td style="text-align: right;">607,104</td>
+</tr>
+<tr class="even">
+<td>Fixed</td>
+<td style="text-align: right;">0.970</td>
+<td style="text-align: right;">22</td>
+<td style="text-align: right;">OFF</td>
+<td style="text-align: right;">5.95</td>
+<td style="text-align: right;">1,024,896</td>
+</tr>
+<tr class="odd">
+<td>Fixed</td>
+<td style="text-align: right;">0.970</td>
+<td style="text-align: right;">40</td>
+<td style="text-align: right;">OFF</td>
+<td style="text-align: right;">5.84</td>
+<td style="text-align: right;">1,006,400</td>
+</tr>
+</tbody>
+</table></div>
+<p>The cleanest comparison is C8 with fixed KV. Moving from 0.950 to
+0.965 added 0.015 × 31.4 ≈ 0.47 GiB, matching the observation. At 0.97
+the budget is about 30.46 GiB. The remaining 3% lies outside the target
+and actual free VRAM may be lower. <strong>Lowering the fraction from 1
+to 0.97 cannot by itself create memory.</strong> The sizing policy
+changed.</p>
+<p>Halving the batch from 4,096 to 2,048 at C8 and 0.95 added only
+11,968 context tokens. Mean time to first token (TTFT) rose from 10.08
+to 12.69 s for eight 50K requests, with different scheduling. We kept
+4,096. Vision stayed enabled and QSA indexing stayed FP8.</p>
+<p><a href="#en-contents">↑ Contents</a></p>
+<h2 id="en-the-jump-at-c18">The jump at C18</h2>
+<p><strong>Moving from C12 to C18 added 62,016 context tokens at the
+same VRAM fraction with MTP=1.</strong> Maximum concurrency limits
+active sequences and influences the batch sizes vLLM prepares for CUDA
+Graphs.</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>Startup at 0.965</th>
+<th style="text-align: right;">C8</th>
+<th style="text-align: right;">C12</th>
+<th style="text-align: right;">C18</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Capture count / largest size</td>
+<td style="text-align: right;">7 · 32</td>
+<td style="text-align: right;">9 · 48</td>
+<td style="text-align: right;">13 · 72</td>
+</tr>
+<tr class="even">
+<td>Graph estimate (GiB)</td>
+<td style="text-align: right;">0.81</td>
+<td style="text-align: right;">0.90</td>
+<td style="text-align: right;">0.52</td>
+</tr>
+<tr class="odd">
+<td>Reported peak including estimate (GiB)</td>
+<td style="text-align: right;">2.62</td>
+<td style="text-align: right;">2.72</td>
+<td style="text-align: right;">2.33</td>
+</tr>
+<tr class="even">
+<td>Measured final capture (GiB)</td>
+<td style="text-align: right;">0.75</td>
+<td style="text-align: right;">0.79</td>
+<td style="text-align: right;">0.40</td>
+</tr>
+<tr class="odd">
+<td>KV memory (GiB)</td>
+<td style="text-align: right;">3.58</td>
+<td style="text-align: right;">3.49</td>
+<td style="text-align: right;">3.87</td>
+</tr>
+</tbody>
+</table></div>
+<p>The estimate follows from vLLM’s printed equivalent fraction. At C18,
+(0.9650 − 0.9484) × 31.4 ≈ 0.52 GiB. In this build, gpu_worker.py
+includes the estimate in peak_activation_memory. Subtracting it leaves
+an almost constant transient peak of 1.81–1.82 GiB. Adding graph memory
+again would double count it.</p>
+<p>The estimated 0.38 GiB reduction from C12 to C18 matches the KV gain.
+Final capture also fell by 0.39 GiB. Both starts captured FULL and
+PIECEWISE graphs. Buffer reuse across capture sizes might explain the
+change. Identifying the mechanism would require holding capture sizes
+fixed and tracing allocations. The logs establish the saving while
+leaving its internal cause open.</p>
+<p>At C18 and 0.965 we completed a request with 568,832 input and 4,096
+output tokens. At 0.97 and C21–C24 the advertised limit exceeded
+600,000. C21 gave the highest observed startup limit with MTP=1. The
+exact transition between C12 and C18 remains unknown.</p>
+<p><a href="#en-contents">↑ Contents</a></p>
+<h2 id="en-admission-near-capacity">Admission near capacity</h2>
+<p><strong>Watermark 0.05</strong> asks the scheduler to leave headroom
+equivalent to 5% of KV blocks when admitting another request. Active
+requests can grow past 95% occupancy. Physical allocation and the
+individual limit stay unchanged. Preemption interrupts a request and can
+force recomputation. We compared automatic admission with an explicit
+margin without assuming the internal value of auto.</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>Max C</th>
+<th style="text-align: right;">Load</th>
+<th style="text-align: right;">Margin</th>
+<th style="text-align: right;">Peak RUN</th>
+<th style="text-align: right;">Preemptions</th>
+<th style="text-align: right;">TTFT (s)</th>
+<th style="text-align: right;">Service (tok/s)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>8</td>
+<td style="text-align: right;">2 × 250K</td>
+<td style="text-align: right;">auto</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">13.62</td>
+<td style="text-align: right;">243.2</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td style="text-align: right;">2 × 250K</td>
+<td style="text-align: right;">0.05</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">13.57</td>
+<td style="text-align: right;">240.6</td>
+</tr>
+<tr class="odd">
+<td>8</td>
+<td style="text-align: right;">2 × 264K</td>
+<td style="text-align: right;">auto</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">26.65</td>
+<td style="text-align: right;">139.0</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td style="text-align: right;">2 × 264K</td>
+<td style="text-align: right;">0.05</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">21.27</td>
+<td style="text-align: right;">170.2</td>
+</tr>
+<tr class="odd">
+<td>18</td>
+<td style="text-align: right;">2 × 264K</td>
+<td style="text-align: right;">0.05</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">14.41</td>
+<td style="text-align: right;">226.5</td>
+</tr>
+<tr class="even">
+<td>18</td>
+<td style="text-align: right;">2 × 270K</td>
+<td style="text-align: right;">0.05</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">14.76</td>
+<td style="text-align: right;">228.7</td>
+</tr>
+<tr class="odd">
+<td>18</td>
+<td style="text-align: right;">2 × 280K</td>
+<td style="text-align: right;">0.05</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">22.84</td>
+<td style="text-align: right;">165.3</td>
+</tr>
+</tbody>
+</table></div>
+<p>With MTP=1, fraction 0.965 and 4,096 requested output tokens, C8
+retained parallelism at 250K. At 264K, queueing improved service
+throughput by 22% compared with two preemptions. C18 accommodated that
+same pair concurrently. I would keep 0.05 as a compromise. One
+preemption still occurred at eight 50K requests.</p>
+<p><a href="#en-contents">↑ Contents</a></p>
+<h2 id="en-mtp-and-concurrency">MTP and concurrency</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>Server limit / requests submitted</th>
+<th style="text-align: right;">MTP draft tokens</th>
+<th style="text-align: right;">KV memory</th>
+<th style="text-align: right;">Max tokens/request at startup</th>
+<th style="text-align: right;">Output tokens/s, decode</th>
+<th style="text-align: right;">Tokens/s per request</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>22 / 22</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3.97 GiB</td>
+<td style="text-align: right;">609,280</td>
+<td style="text-align: right;">≈2,622</td>
+<td style="text-align: right;">130</td>
+</tr>
+<tr class="even">
+<td>22 / 22</td>
+<td style="text-align: right;">Off</td>
+<td style="text-align: right;">5.95 GiB</td>
+<td style="text-align: right;">1,024,896</td>
+<td style="text-align: right;">2,198.4</td>
+<td style="text-align: right;">103</td>
+</tr>
+<tr class="odd">
+<td>40 / 40</td>
+<td style="text-align: right;">Off</td>
+<td style="text-align: right;">5.84 GiB</td>
+<td style="text-align: right;">1,006,400</td>
+<td style="text-align: right;">3,188.6</td>
+<td style="text-align: right;">83</td>
+</tr>
+</tbody>
+</table></div>
+<p>Each row is one measured batch with 3,584 input tokens per request
+and a target of 4,096 output tokens. At fixed concurrency, disabling MTP
+increased the context limit by 68% and reduced aggregate decode
+throughput by 16%. Raising concurrency to 40 then increased aggregate
+throughput by 45% over the 22-request run without MTP. For interactive
+use, I would still consider MTP when individual response speed matters
+most.</p>
+<p>In a dense model each token uses the same dense layer matrices. MTP
+can amortize reads by verifying several tokens together. In this MoE
+each token activates selected experts and requests can select different
+experts. Acceptance and batch size also matter. MTP still helps
+individual response speed here. Disabling it recovered <strong>1.98
+GiB</strong> for KV and increased advertised capacity per GiB. The net
+change can include planning and auxiliary structures. These runs cannot
+isolate MTP weights or establish a general rule for MoE models.</p>
+<p><a href="#en-contents">↑ Contents</a></p>
+<h2 id="en-one-million-tokens">One million tokens</h2>
+<p>With MTP off and the server limit set to <strong>22</strong>, I
+submitted <strong>one request with 1,019,392 input tokens</strong>. The
+client recorded 4,095 output tokens. Time to first token was 43.07 s,
+decode throughput was 185.7 tokens/s and total time was 65.13 s. Peak
+sampled KV occupancy reached 99% with zero preemptions and zero prefix
+hits.</p>
+<p>This verifies that the server processed a million-token prompt.
+Retrieval accuracy at that length and image quality remain untested. The
+40-request run used short prompts and shared one KV pool across all
+requests.</p>
+<p>With C22 and MTP off, four concurrent inputs of 200,192 tokens each
+reached 359.9 decode tokens/s, 84% peak KV occupancy and zero
+preemptions.</p>
+<p><a href="#en-contents">↑ Contents</a></p>
+<h2 id="en-answer-quality">Answer quality</h2>
+<p><strong>Five separate quality evaluations.</strong> One answer per
+question, zero-shot, seed 42. Temperature 1.0, top_p 0.95, top_k 20,
+min_p 0, presence penalty 0 and repetition penalty 1. Profiles and
+output caps varied. Each score applies to its own run.</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>Test</th>
+<th style="text-align: right;">Score</th>
+<th style="text-align: right;">Count</th>
+<th style="text-align: right;">Length cuts</th>
+<th style="text-align: right;">Profile</th>
+<th style="text-align: right;">Output cap</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>AIME 2026 · exact match</td>
+<td style="text-align: right;"><strong>96.67%</strong></td>
+<td style="text-align: right;">29/30</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">Default</td>
+<td style="text-align: right;">124,928</td>
+</tr>
+<tr class="even">
+<td>MMLU-Redux 2.0 · exact match</td>
+<td style="text-align: right;"><strong>93.26%</strong></td>
+<td style="text-align: right;">4,971/5,330</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">high</td>
+<td style="text-align: right;">126,976</td>
+</tr>
+<tr class="odd">
+<td>LiveCodeBench v6 · pass@1</td>
+<td style="text-align: right;"><strong>72.00%</strong></td>
+<td style="text-align: right;">126/175</td>
+<td style="text-align: right;">22</td>
+<td style="text-align: right;">Default</td>
+<td style="text-align: right;">129,024</td>
+</tr>
+<tr class="even">
+<td>RULER MultiValue · 32K</td>
+<td style="text-align: right;"><strong>99.85%</strong></td>
+<td style="text-align: right;">499/500*</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">high</td>
+<td style="text-align: right;">126,976</td>
+</tr>
+<tr class="odd">
+<td>SuperGPQA · accuracy</td>
+<td style="text-align: right;"><strong>70.27%</strong></td>
+<td style="text-align: right;">†</td>
+<td style="text-align: right;">42†</td>
+<td style="text-align: right;">Default</td>
+<td style="text-align: right;">129,024</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>AIME 2026.</strong> The native evaluator scored all 30
+problems with no empty responses. The single miss used 120,194 tokens.
+The revised evaluation avoided the early stops seen in the earlier
+task.</li>
+<li><strong>MMLU-Redux and RULER.</strong> Both used lm-eval 0.4.13. For
+RULER (*) the task metric is 99.85%. The panel separately reports a
+binary count of 499/500 (99.8%). This test covers 32K.</li>
+<li><strong>LiveCodeBench.</strong> The native evaluator scored 100% on
+easy, 82.69% on medium and 50% on hard problems. All 22 empty answers
+remain in the denominator. The report also lists 22 length cuts.</li>
+<li><strong>SuperGPQA (†).</strong> The summary reports 18,642/26,529
+and the detail reports 7,907/11,252. Both round to 70.27%. The 42 length
+cuts use the second denominator. The score and full coverage remain
+provisional pending reconciliation.</li>
+</ul>
+<p>Configurations varied. The panel logged MTP activity in four runs and
+N/A for AIME. One pass cannot measure stability. Quantifying NVFP4
+accuracy loss would require a matched reference. Retrieval at one
+million tokens remains untested.</p>
+<p><a href="#en-contents">↑ Contents</a></p>
+<h2 id="en-throughput-measurement">Throughput measurement</h2>
+<p>The client recorded 143,360 input tokens and <strong>163,779 output
+tokens</strong>. Of 40 responses, 15 were exactly 4,096 tokens. The
+largest shortfall was 18 tokens. I used the client count throughout. The
+server counter increased by 163,845 tokens over a wider interval that
+included probes.</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>Metric for the 40-request batch</th>
+<th style="text-align: right;">Result</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>First output token across the batch to last request completion</td>
+<td style="text-align: right;">51.36 s</td>
+</tr>
+<tr class="even">
+<td>First request start to last completion, including queueing and
+prefill</td>
+<td style="text-align: right;">51.57 s</td>
+</tr>
+<tr class="odd">
+<td>Mean / maximum time to first token</td>
+<td style="text-align: right;">2.27 / 4.30 s</td>
+</tr>
+<tr class="even">
+<td>Mean completion time per request</td>
+<td style="text-align: right;">51.41 s</td>
+</tr>
+<tr class="odd">
+<td>Mean individual decode rate and spread across requests</td>
+<td style="text-align: right;">83 ± 2 tokens/s</td>
+</tr>
+<tr class="even">
+<td>Mean overlapping decode intervals</td>
+<td style="text-align: right;">38.27</td>
+</tr>
+<tr class="odd">
+<td>Peak sampled KV occupancy</td>
+<td style="text-align: right;">94%</td>
+</tr>
+<tr class="even">
+<td>Mean / peak sampled GPU power over approximately 50 s</td>
+<td style="text-align: right;">411 / 568 W</td>
+</tr>
+</tbody>
+</table></div>
+<p>I divided total client output by each global time window using
+unrounded timestamps from the JSONL events. Both rates include reasoning
+tokens when counted by the client. The figures describe one finite
+batch. The spread across requests does not measure run-to-run
+variability.</p>
+<p><a href="#en-contents">↑ Contents</a></p>
+<h2 id="en-hardware-and-replication">Hardware and replication</h2>
+<ul>
+<li>One GeForce RTX 5090, 32 GB, SM120. Intel Core Ultra 7, 64 GB DDR5,
+Ubuntu 24.04, NVIDIA driver 610.57.04.</li>
+<li><a
+href="https://huggingface.co/local-inference-lab/Qwen4-35B-A3B-NVFP4">Local
+Inference Lab Qwen4-35B-A3B-NVFP4</a>. ModelOpt mixed precision, NVFP4
+routed experts, MXFP8 attention projections. Engram embeddings in host
+RAM. The startup log confirmed CPU offload enabled and disk offload
+disabled.</li>
+<li>Official Qwen4 Docker image pinned below. vLLM
+<code>0.1.dev26393+gf247de72b</code>, PyTorch <code>2.14.0+cu132</code>,
+CUDA 13.2, Transformers 5.24.1, Python 3.14.10. CUDA Graphs and
+FlashInfer autotuning enabled.</li>
+<li>Local llama-benchy client with QAR V91 event accounting. The
+commands below reconstruct the workload. Exact checkpoint revision,
+corpus hash and client commit for this run are unconfirmed.</li>
+</ul>
+<p>Set the local model directory in both terminals. Review the model
+code before enabling remote code execution. The server runs offline
+against the local files. Start with a lower VRAM fraction if other
+processes share the GPU. Check the final context limit in the startup
+log.</p>
+<pre class="bash"><code>export MODEL=&quot;$HOME/Modelos/Qwen4-35B-A3B-NVFP4-LIL&quot;
+mkdir -p &quot;$HOME/.cache/vllm-qwen4&quot;
+docker run --rm --name qwen4-qar --gpus device=0 --ipc=host \
+  --ulimit memlock=-1:-1 -p 127.0.0.1:8000:8000 \
+  -v &quot;$MODEL:/model:ro&quot; -v &quot;$HOME/.cache/vllm-qwen4:/root/.cache/vllm&quot; \
+  -e HF_HUB_OFFLINE=1 -e HF_HUB_DISABLE_TELEMETRY=1 \
+  -e VLLM_NO_USAGE_STATS=1 -e DO_NOT_TRACK=1 -e VLLM_USE_RUST_FRONTEND=1 \
+  vllm/vllm-openai@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286 \
+  /model --served-model-name Qwen4-35B-A3B-NVFP4 \
+  --host 0.0.0.0 --port 8000 --trust-remote-code \
+  --quantization modelopt_mixed --tensor-parallel-size 1 \
+  --gpu-memory-utilization 0.97 --max-model-len auto \
+  --max-num-seqs 40 --max-num-batched-tokens 4096 \
+  --enable-prefix-caching --watermark 0.05 \
+  --disable-extensible-kv-cache --mamba-ssm-cache-dtype bfloat16 \
+  --kv-cache-dtype nvfp4 --attention-config.indexer_kv_dtype fp8 \
+  --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4</code></pre>
+<p>In the second terminal, use a llama-benchy build supporting the flags
+below and the checkpoint’s compatible client tokenizer. The server uses
+its native tokenizer. Compare API input counts and prefix hits before
+comparing rates.</p>
+<pre class="bash"><code>export MODEL=&quot;$HOME/Modelos/Qwen4-35B-A3B-NVFP4-LIL&quot;
+python3 -m llama_benchy \
+  --base-url http://127.0.0.1:8000/v1 \
+  --model Qwen4-35B-A3B-NVFP4 --tokenizer &quot;$MODEL/tokenizer-compat&quot; \
+  --pp 2048 --depth 1536 --tg 4096 --exact-tg --concurrency 40 \
+  --no-warmup --skip-coherence --latency-mode generation --runs 1 \
+  --exit-on-first-fail --no-results-on-fail \
+  --emit-progress qar-c40.progress.jsonl --save-result qar-c40.md</code></pre>
+<p>For the long-context run, restart with <code>--max-num-seqs 22</code>
+and check that the effective limit exceeds 1,023,488 tokens. Use one
+request, a sufficiently long corpus and a depth of 1,017,344 with the
+same 2,048-token prompt component. Verify the actual input length at the
+API.</p>
+<p>For the million-token run set the client options to
+<code>--depth 1017344 --concurrency 1</code> and change the output
+filenames. For the interactive profile near 600,000 tokens use C22 and
+add this server argument</p>
+<pre class="bash"><code>--speculative-config &#39;{&quot;method&quot;:&quot;mtp&quot;,&quot;num_speculative_tokens&quot;:1,&quot;index_share_for_mtp_iteration&quot;:true}&#39;</code></pre>
+<p>Primary memory evidence · QAR V91, JSONL, Docker EngineCore,
+<code>gpu_worker.py</code>, <code>extensible_kv_cache.py</code> · <a
+href="https://docs.vllm.ai/en/v0.33.0/api/vllm/v1/core/kv_cache_manager/">vLLM
+KV manager</a>.</p>
+<p>Has anyone reproduced this MTP trade-off on SM120? I would
+particularly welcome results with the same input and output lengths, the
+model revision, the final KV allocation, and both timing windows. Has
+anyone measured retrieval accuracy near one million tokens with NVFP4 KV
+and BF16 recurrent state?</p>
+<p><a href="https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B">Official Qwen4
+serving guide</a> · <a
+href="https://vllm.ai/blog/2026-12-04-qwen4-35b-a3b">Qwen4 architecture
+and KV memory</a></p>
+<p><a href="#en-contents">↑ Contents</a></p>
+</main></article><script>function show(l,reset){document.documentElement.lang=l;document.querySelectorAll('article').forEach(a=>a.hidden=a.lang!==l);document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.textContent.toLowerCase()===l));if(reset){history.replaceState(null,'','#'+l);scrollTo(0,0)}}function sync(){show(location.hash.startsWith('#en')?'en':'es');document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView()}onhashchange=sync;sync()</script></html>
